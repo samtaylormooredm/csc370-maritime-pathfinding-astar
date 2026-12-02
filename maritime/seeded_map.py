@@ -7,10 +7,12 @@ from random import Random
 
 import folium
 import geopandas as gpd
+import h3
 from flask import Flask, render_template_string, request
 from shapely import box, buffer, get_parts, union_all
 from shapely.ops import nearest_points
 
+from .routing import astar
 from .visualize_water_graph import (
     add_cells,
     add_ports,
@@ -145,7 +147,19 @@ def make_map(seed, resolution):
 
     if centers:
         snapped = add_ports(map_, ports, water, centers, edges)
-        print(snapped)  # Temporary check
+        start, goal = snapped
+
+        def distance_km(cell, other):
+            return h3.great_circle_distance(
+                centers[cell], centers[other], unit="km"
+            )
+
+        def neighbors(cell):
+            for neighbor in sorted(edges[cell]):
+                yield neighbor, distance_km(cell, neighbor)
+
+        result = astar(start, goal, neighbors, distance_km)
+        print(result)
         add_ports(map_, ports, water, centers, edges)
     else:
         for name, lat, lon in ports:
