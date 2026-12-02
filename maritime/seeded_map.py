@@ -159,7 +159,15 @@ def make_map(seed, resolution):
                 yield neighbor, distance_km(cell, neighbor)
 
         result = astar(start, goal, neighbors, distance_km)
-        print(result)
+        if result.path and len(result.path) > 1:
+            route_coordinates = [centers[cell] for cell in result.path]
+            folium.PolyLine(
+                route_coordinates,
+                color="#d73027",
+                weight=5,
+                smooth_factor=0,
+                tooltip=f"A* route · {result.distance_km:.2f} km",
+            ).add_to(map_)
         add_ports(map_, ports, water, centers, edges)
     else:
         for name, lat, lon in ports:
