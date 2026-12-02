@@ -8,6 +8,7 @@ from random import Random
 import folium
 import geopandas as gpd
 import h3
+from branca.element import Element
 from flask import Flask, render_template_string, request
 from shapely import box, buffer, get_parts, union_all
 from shapely.ops import nearest_points
@@ -160,8 +161,29 @@ def make_map(seed, resolution):
 
         result = astar(start, goal, neighbors, distance_km)
         baseline = ucs(start, goal, neighbors)
-        print("A*:", result.distance_km, "km,", result.expanded, "expanded")
-        print("UCS:", baseline.distance_km, "km,", baseline.expanded, "expanded")
+        astar_distance = (
+            f"{result.distance_km:,.2f} km"
+            if result.distance_km is not None
+            else "No route"
+        )
+        ucs_distance = (
+            f"{baseline.distance_km:,.2f} km"
+            if baseline.distance_km is not None
+            else "No route"
+        )
+
+        stats_box = Element(f"""
+            <div style="
+                position: fixed; bottom: 28px; right: 16px; z-index: 1000;
+                background: white; padding: 10px 14px; border-radius: 8px;
+                box-shadow: 0 1px 6px #0004; font: 14px/1.5 sans-serif;
+            ">
+                <strong>Search results</strong><br>
+                A* &nbsp; {astar_distance} · {result.expanded:,} cells expanded<br>
+                UCS &nbsp; {ucs_distance} · {baseline.expanded:,} cells expanded
+            </div>
+        """)
+        map_.get_root().html.add_child(stats_box)
 
         if result.path and len(result.path) > 1:
             route_coordinates = [centers[cell] for cell in result.path]
