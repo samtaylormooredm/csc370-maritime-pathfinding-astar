@@ -1,3 +1,6 @@
+import heapq
+from itertools import count
+
 """Shared interface for the search algorithm and water graph."""
 
 from collections.abc import Callable, Iterable
@@ -17,16 +20,80 @@ class SearchResult:
     expanded: int
 
 
+
 def astar(
     start: Cell,
     goal: Cell,
     neighbors: Neighbors,
     heuristic: Heuristic,
 ) -> SearchResult:
-    """Find the least-cost path using nonnegative edge distances in kilometers.
 
-    Count a cell as expanded when search examines its outgoing neighbors.
-    Return None for both path and distance if the frontier is exhausted.
-    A zero heuristic runs uniform-cost search on the same graph.
-    """
-    raise NotImplementedError("Implement A* against the toy graph first.")
+    frontier = []
+    tie_breaker = count()
+
+    heapq.heappush(
+        frontier,
+        (heuristic(start, goal), next(tie_breaker), 0.0, start)
+    )
+
+    best_cost = {start: 0.0}
+    came_from = {}
+    expanded = 0
+
+    while frontier:
+        _, _, current_cost, current = heapq.heappop(frontier)
+
+        # Skip
+        if current_cost > best_cost[current]:
+            continue
+
+        # Checking
+        if current == goal:
+            path = [current]
+
+            while current in came_from:
+                current = came_from[current]
+                path.append(current)
+
+            path.reverse()
+
+            return SearchResult(
+                path=tuple(path),
+                distance_km=current_cost,
+                expanded=expanded,
+            )
+
+        expanded += 1
+
+        # neighboring cells
+        for neighbor, distance in neighbors(current):
+            new_cost = current_cost + distance
+
+            if new_cost < best_cost.get(neighbor, float("inf")):
+                best_cost[neighbor] = new_cost
+                came_from[neighbor] = current
+
+                priority = new_cost + heuristic(neighbor, goal)
+
+                heapq.heappush(
+                    frontier,
+                    (priority, next(tie_breaker), new_cost, neighbor)
+                )
+
+    return SearchResult(
+        path=None,
+        distance_km=None,
+        expanded=expanded,
+    )
+
+def ucs(
+    start: Cell,
+    goal: Cell,
+    neighbors: Neighbors,
+) -> SearchResult:
+    return astar(
+        start,
+        goal,
+        neighbors,
+        lambda cell, goal: 0.0,
+    )
