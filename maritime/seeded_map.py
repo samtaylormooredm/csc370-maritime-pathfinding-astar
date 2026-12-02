@@ -12,7 +12,7 @@ from flask import Flask, render_template_string, request
 from shapely import box, buffer, get_parts, union_all
 from shapely.ops import nearest_points
 
-from .routing import astar
+from .routing import astar, ucs
 from .visualize_water_graph import (
     add_cells,
     add_ports,
@@ -159,6 +159,10 @@ def make_map(seed, resolution):
                 yield neighbor, distance_km(cell, neighbor)
 
         result = astar(start, goal, neighbors, distance_km)
+        baseline = ucs(start, goal, neighbors)
+        print("A*:", result.distance_km, "km,", result.expanded, "expanded")
+        print("UCS:", baseline.distance_km, "km,", baseline.expanded, "expanded")
+
         if result.path and len(result.path) > 1:
             route_coordinates = [centers[cell] for cell in result.path]
             folium.PolyLine(
