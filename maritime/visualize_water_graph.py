@@ -120,6 +120,8 @@ def add_ports(map_, ports, water, centers, edges):
     if len(snapped) == 2:
         print(f"Distinct port cells: {'yes' if start != snapped[1] else 'no'}")
         print(f"Second port reachable: {'yes' if snapped[1] in reached else 'no'}")
+    
+    return snapped
 
 
 def main():

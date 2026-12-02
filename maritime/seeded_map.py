@@ -144,6 +144,8 @@ def make_map(seed, resolution):
     folium.Rectangle(corners, color="#163e61", weight=2, fill=False).add_to(map_)
 
     if centers:
+        snapped = add_ports(map_, ports, water, centers, edges)
+        print(snapped)  # Temporary check
         add_ports(map_, ports, water, centers, edges)
     else:
         for name, lat, lon in ports:
