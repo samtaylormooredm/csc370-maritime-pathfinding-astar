@@ -7,10 +7,13 @@ from random import Random
 
 import folium
 import geopandas as gpd
+import h3
+from branca.element import Element
 from flask import Flask, render_template_string, request
 from shapely import box, buffer, get_parts, union_all
 from shapely.ops import nearest_points
 
+from .routing import astar, ucs
 from .visualize_water_graph import (
     add_cells,
     add_ports,
@@ -144,6 +147,53 @@ def make_map(seed, resolution):
     folium.Rectangle(corners, color="#163e61", weight=2, fill=False).add_to(map_)
 
     if centers:
+        snapped = add_ports(map_, ports, water, centers, edges)
+        start, goal = snapped
+
+        def distance_km(cell, other):
+            return h3.great_circle_distance(
+                centers[cell], centers[other], unit="km"
+            )
+
+        def neighbors(cell):
+            for neighbor in sorted(edges[cell]):
+                yield neighbor, distance_km(cell, neighbor)
+
+        result = astar(start, goal, neighbors, distance_km)
+        baseline = ucs(start, goal, neighbors)
+        astar_distance = (
+            f"{result.distance_km:,.2f} km"
+            if result.distance_km is not None
+            else "No route"
+        )
+        ucs_distance = (
+            f"{baseline.distance_km:,.2f} km"
+            if baseline.distance_km is not None
+            else "No route"
+        )
+
+        stats_box = Element(f"""
+            <div style="
+                position: fixed; bottom: 28px; right: 16px; z-index: 1000;
+                background: white; padding: 10px 14px; border-radius: 8px;
+                box-shadow: 0 1px 6px #0004; font: 14px/1.5 sans-serif;
+            ">
+                <strong>Search results</strong><br>
+                A* &nbsp; {astar_distance} · {result.expanded:,} cells expanded<br>
+                UCS &nbsp; {ucs_distance} · {baseline.expanded:,} cells expanded
+            </div>
+        """)
+        map_.get_root().html.add_child(stats_box)
+
+        if result.path and len(result.path) > 1:
+            route_coordinates = [centers[cell] for cell in result.path]
+            folium.PolyLine(
+                route_coordinates,
+                color="#d73027",
+                weight=5,
+                smooth_factor=0,
+                tooltip=f"A* route · {result.distance_km:.2f} km",
+            ).add_to(map_)
         add_ports(map_, ports, water, centers, edges)
     else:
         for name, lat, lon in ports:
