@@ -246,6 +246,7 @@ def create_app(default_seed, resolution):
             summary=summary,
             map_html=map_.get_root().render(),
         )
+    return app
 
 
 def main():
