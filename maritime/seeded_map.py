@@ -48,6 +48,7 @@ PAGE = """<!doctype html>
   <header>
     <h1>Maritime Pathfinding with A*</h1>
     <form method="get">
+      <input type="hidden" name="resolution" value="{{ resolution }}">
       <label for="seed">Seed</label>
       <input id="seed" name="seed" type="number" step="1"
              value="{{ seed }}" required>
@@ -119,21 +120,6 @@ def make_map(seed, resolution):
     map_ = folium.Map(tiles="OpenStreetMap", prefer_canvas=True)
     map_.fit_bounds(corners)
 
-    catalog = gpd.GeoDataFrame(
-        {"island": [f"Island {i + 1}" for i in range(len(islands))]},
-        geometry=[island.simplify(0.002) for island in islands],
-        crs="EPSG:4326",
-    )
-    folium.GeoJson(
-        catalog,
-        name="Candidate islands",
-        show=False,
-        tooltip=folium.GeoJsonTooltip(fields=["island"]),
-        style_function=lambda _: {
-            "color": "#735e43", "weight": 1, "fillOpacity": 0.15
-        },
-    ).add_to(map_)
-
     if not land.empty:
         folium.GeoJson(
             land,
@@ -194,12 +180,10 @@ def make_map(seed, resolution):
                 smooth_factor=0,
                 tooltip=f"A* route · {result.distance_km:.2f} km",
             ).add_to(map_)
-        add_ports(map_, ports, water, centers, edges)
     else:
         for name, lat, lon in ports:
             folium.Marker((lat, lon), tooltip=name).add_to(map_)
 
-    folium.LayerControl(collapsed=False).add_to(map_)
     summary = (
         f"{ports[0][0]} → {ports[1][0]} · "
         f"{len(islands):,} candidates · H3 resolution {resolution} · "
@@ -213,19 +197,55 @@ def create_app(default_seed, resolution):
 
     @app.get("/")
     def index():
+        selected = request.args.get("resolution", type=int)
+        active_resolution = selected if selected in (6, 7) else resolution
+
         try:
             seed = int(request.args.get("seed", default_seed))
         except ValueError:
             return render_template_string(
-                PAGE, seed=default_seed, summary="Enter an integer seed."
+                PAGE,
+                seed=default_seed,
+                resolution=active_resolution,
+                summary="Enter an integer seed.",
             ), 400
 
-        map_, summary = make_map(seed, resolution)
-        return render_template_string(
-            PAGE, seed=seed, summary=summary, map_html=map_.get_root().render()
-        )
+        map_, summary = make_map(seed, active_resolution)
 
-    return app
+        checked_6 = "checked" if active_resolution == 6 else ""
+        checked_7 = "checked" if active_resolution == 7 else ""
+        grid_selector = Element(f"""
+            <form method="get" action="/" target="_top"
+                  style="position: fixed; top: 12px; right: 12px; z-index: 1000;
+                         background: white; padding: 10px 14px; border-radius: 8px;
+                         box-shadow: 0 1px 6px #0004; font: 14px/1.6 sans-serif;">
+                <strong>Grid</strong>
+                <input type="hidden" name="seed" value="{seed}">
+                <label style="display: block">
+                    <input type="radio" name="resolution" value="6"
+                           onchange="this.form.submit()" {checked_6}>
+                    H3 (bigger cells)
+                </label>
+                <label style="display: block">
+                    <input type="radio" name="resolution" value="7"
+                           onchange="this.form.submit()" {checked_7}>
+                    H3 (smaller cells)
+                </label>
+                <label style="display: block">
+                    <input type="radio" name="resolution" disabled>
+                    S2
+                </label>
+            </form>
+        """)
+        map_.get_root().html.add_child(grid_selector)
+
+        return render_template_string(
+            PAGE,
+            seed=seed,
+            resolution=active_resolution,
+            summary=summary,
+            map_html=map_.get_root().render(),
+        )
 
 
 def main():
