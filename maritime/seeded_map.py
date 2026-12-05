@@ -34,7 +34,7 @@ PAGE = """<!doctype html>
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Aegean water graph</title>
+  <title>Maritime Pathfinding with A*</title>
   <style>
     body { margin: 0; font: 16px system-ui, sans-serif; }
     header { padding: 1rem; background: #edf4f8; }
@@ -46,7 +46,7 @@ PAGE = """<!doctype html>
 </head>
 <body>
   <header>
-    <h1>Aegean water graph</h1>
+    <h1>Maritime Pathfinding with A*</h1>
     <form method="get">
       <label for="seed">Seed</label>
       <input id="seed" name="seed" type="number" step="1"
