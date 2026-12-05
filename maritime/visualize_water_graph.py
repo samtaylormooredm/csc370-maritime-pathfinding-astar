@@ -110,13 +110,6 @@ def add_ports(map_, ports, water, centers, edges):
 
     start = snapped[0]
     reached = reachable_cells(start, edges)
-    add_cells(
-        map_,
-        "Cells reachable from first port",
-        {cell: polygon for cell, polygon in water.items() if cell in reached},
-        "#0e7a5f",
-        show=False,
-    )
     if len(snapped) == 2:
         print(f"Distinct port cells: {'yes' if start != snapped[1] else 'no'}")
         print(f"Second port reachable: {'yes' if snapped[1] in reached else 'no'}")
