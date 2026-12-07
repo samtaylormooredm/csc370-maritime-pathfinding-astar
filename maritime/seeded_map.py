@@ -8,7 +8,7 @@ from random import Random
 import folium
 import geopandas as gpd
 import h3
-from branca.element import Element
+from branca.element import Element, MacroElement, Template
 from flask import Flask, render_template_string, request
 from shapely import box, buffer, get_parts, union_all
 from shapely.ops import nearest_points
@@ -160,6 +160,117 @@ def find_route(bounds, ports, resolution):
 
     return bounds, land, water, centers, edges, attempt
 
+def add_search_animation(map_, result, route_line):
+    animation = MacroElement()
+
+    animation.polygons = [
+        list(h3.cell_to_boundary(cell))
+        for cell in result.expansion_order
+    ]
+
+    animation.route_name = (
+        route_line.get_name()
+        if route_line is not None
+        else "null"
+    )
+
+    animation.found = result.path is not None
+
+    animation._template = Template("""
+    {% macro script(this, kwargs) %}
+
+    (function() {
+        const map = {{ this._parent.get_name() }};
+        const polygons = {{ this.polygons | tojson }};
+        const route = {{ this.route_name }};
+        const found = {{ this.found | tojson }};
+
+        const searchLayer = L.layerGroup().addTo(map);
+        let timer = null;
+
+        const control = L.control({
+            position: 'bottomleft'
+        });
+
+        control.onAdd = function() {
+            const div = L.DomUtil.create('div');
+
+            div.style.background = 'white';
+            div.style.padding = '12px';
+            div.style.borderRadius = '8px';
+            div.style.boxShadow = '0 1px 6px #0004';
+
+            const button = document.createElement('button');
+            button.textContent = 'Replay A* Search';
+
+            const counter = document.createElement('div');
+            counter.textContent = 'Ready';
+
+            div.appendChild(button);
+            div.appendChild(counter);
+
+            L.DomEvent.disableClickPropagation(div);
+
+            button.onclick = function() {
+                clearInterval(timer);
+                searchLayer.clearLayers();
+
+                if (route) {
+                    map.removeLayer(route);
+                }
+
+                let i = 0;
+
+                counter.textContent = 'Searching...';
+
+                timer = setInterval(function() {
+
+                    for (
+                        let j = 0;
+                        j < 5 && i < polygons.length;
+                        j++
+                    ) {
+                        L.polygon(polygons[i], {
+                            color: '#d97706',
+                            weight: 1,
+                            fillColor: '#facc15',
+                            fillOpacity: 0.65
+                        }).addTo(searchLayer);
+
+                        i++;
+                    }
+
+                    counter.textContent =
+                        'Expanded: ' + i +
+                        ' / ' + polygons.length;
+
+                    if (i >= polygons.length) {
+                        clearInterval(timer);
+
+                        if (route) {
+                            route.addTo(map);
+                            route.bringToFront();
+                        }
+
+                        counter.textContent =
+                            (found ? 'Route found! ' :
+                                     'No route found. ') +
+                            i + ' cells expanded';
+                    }
+
+                }, 30);
+            };
+
+            return div;
+        };
+
+        control.addTo(map);
+    })();
+
+    {% endmacro %}
+    """)
+
+    map_.add_child(animation)
 
 def make_map(seed, resolution):
     islands = load_islands()
@@ -226,15 +337,18 @@ def make_map(seed, resolution):
         """)
         map_.get_root().html.add_child(stats_box)
 
+        route_line = None
+
         if result.path and len(result.path) > 1:
             route_coordinates = [centers[cell] for cell in result.path]
-            folium.PolyLine(
+            route_line = folium.PolyLine(
                 route_coordinates,
                 color="#d73027",
                 weight=5,
                 smooth_factor=0,
                 tooltip=f"A* route · {result.distance_km:.2f} km",
             ).add_to(map_)
+        add_search_animation(map_, result, route_line)
     else:
         for name, lat, lon in ports:
             folium.Marker((lat, lon), tooltip=name).add_to(map_)
