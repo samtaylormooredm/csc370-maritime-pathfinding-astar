@@ -81,6 +81,18 @@ def add_cells(map_, name, polygons, color, show=True):
         smooth_factor=0,
     ).add_to(map_)
 
+def snap_ports(ports, centers):
+    return [
+        min(
+            centers,
+            key=lambda cell: h3.great_circle_distance(
+                (lat, lon),
+                centers[cell],
+                unit="km",
+            ),
+        )
+        for _, lat, lon in ports
+    ]
 
 def add_ports(map_, ports, water, centers, edges):
     if not ports:
