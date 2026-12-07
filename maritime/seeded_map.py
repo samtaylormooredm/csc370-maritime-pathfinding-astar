@@ -39,12 +39,24 @@ PAGE = """<!doctype html>
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Maritime Pathfinding with A*</title>
   <style>
-    body { margin: 0; font: 16px system-ui, sans-serif; }
+    body {
+        margin: 0;
+        font: 16px system-ui, sans-serif;
+        height: 100vh;
+        display: flex;
+        flex-direction: column;
+    }
     header { padding: 1rem; background: #edf4f8; }
     h1 { margin: 0 0 .6rem; font-size: 1.25rem; }
     input, button { padding: .4rem; font: inherit; }
     p { margin: .6rem 0 0; }
-    iframe { display: block; width: 100%; height: 82vh; border: 0; }
+    iframe {
+        display: block;
+        width: 100%;
+        flex: 1;
+        min-height: 0;
+        border: 0;
+    }
   </style>
 </head>
 <body>
@@ -160,12 +172,17 @@ def find_route(bounds, ports, resolution):
 
     return bounds, land, water, centers, edges, attempt
 
-def add_search_animation(map_, result, route_line):
+def add_search_animation(map_, result, baseline, route_line):
     animation = MacroElement()
 
-    animation.polygons = [
+    animation.astar_polygons = [
         list(h3.cell_to_boundary(cell))
         for cell in result.expansion_order
+    ]
+
+    animation.ucs_polygons = [
+        list(h3.cell_to_boundary(cell))
+        for cell in baseline.expansion_order
     ]
 
     animation.route_name = (
@@ -174,22 +191,25 @@ def add_search_animation(map_, result, route_line):
         else "null"
     )
 
-    animation.found = result.path is not None
+    animation.astar_found = result.path is not None
+    animation.ucs_found = baseline.path is not None
 
     animation._template = Template("""
     {% macro script(this, kwargs) %}
 
     (function() {
         const map = {{ this._parent.get_name() }};
-        const polygons = {{ this.polygons | tojson }};
+        const astarPolygons = {{ this.astar_polygons | tojson }};
+        const ucsPolygons = {{ this.ucs_polygons | tojson }};
         const route = {{ this.route_name }};
-        const found = {{ this.found | tojson }};
+        const astarFound = {{ this.astar_found | tojson }};
+        const ucsFound = {{ this.ucs_found | tojson }};
 
         const searchLayer = L.layerGroup().addTo(map);
         let timer = null;
 
         const control = L.control({
-            position: 'bottomleft'
+            position: 'topleft'
         });
 
         control.onAdd = function() {
@@ -200,18 +220,27 @@ def add_search_animation(map_, result, route_line):
             div.style.borderRadius = '8px';
             div.style.boxShadow = '0 1px 6px #0004';
 
-            const button = document.createElement('button');
-            button.textContent = 'Replay A* Search';
+            div.innerHTML = `
+                <strong>Search visualization</strong>
+                <div style="margin-top:8px">
+                    <button id="replay-astar">
+                        Replay A* Search
+                    </button>
+                    <button id="replay-ucs">
+                        Replay UCS Search
+                    </button>
+                </div>
+                <div id="search-counter"
+                     style="margin-top:8px">
+                    Ready
+                </div>
+            `;
 
-            const counter = document.createElement('div');
-            counter.textContent = 'Ready';
-
-            div.appendChild(button);
-            div.appendChild(counter);
+            const counter = div.querySelector('#search-counter');
 
             L.DomEvent.disableClickPropagation(div);
 
-            button.onclick = function() {
+            function replay(polygons, algorithm, color, found) {
                 clearInterval(timer);
                 searchLayer.clearLayers();
 
@@ -220,8 +249,9 @@ def add_search_animation(map_, result, route_line):
                 }
 
                 let i = 0;
+                const startTime = performance.now();
 
-                counter.textContent = 'Searching...';
+                counter.textContent = algorithm + ' searching...';
 
                 timer = setInterval(function() {
 
@@ -231,9 +261,9 @@ def add_search_animation(map_, result, route_line):
                         j++
                     ) {
                         L.polygon(polygons[i], {
-                            color: '#d97706',
+                            color: color,
                             weight: 1,
-                            fillColor: '#facc15',
+                            fillColor: color,
                             fillOpacity: 0.65
                         }).addTo(searchLayer);
 
@@ -241,25 +271,50 @@ def add_search_animation(map_, result, route_line):
                     }
 
                     counter.textContent =
-                        'Expanded: ' + i +
-                        ' / ' + polygons.length;
+                        algorithm + ' expanded: ' +
+                        i + ' / ' + polygons.length;
 
                     if (i >= polygons.length) {
                         clearInterval(timer);
 
-                        if (route) {
+                        if (route && found) {
                             route.addTo(map);
                             route.bringToFront();
                         }
 
+                        const elapsed = (
+                            (performance.now() - startTime) / 1000
+                        ).toFixed(1);
+
                         counter.textContent =
-                            (found ? 'Route found! ' :
-                                     'No route found. ') +
+                            algorithm +
+                            (found ? ': Route found! ' :
+                                     ': No route found. ') +
                             i + ' cells expanded';
                     }
 
                 }, 30);
-            };
+            }
+
+            div.querySelector('#replay-astar').onclick =
+                function() {
+                    replay(
+                        astarPolygons,
+                        'A*',
+                        '#f59e0b',
+                        astarFound
+                    );
+                };
+
+            div.querySelector('#replay-ucs').onclick =
+                function() {
+                    replay(
+                        ucsPolygons,
+                        'UCS',
+                        '#9333ea',
+                        ucsFound
+                    );
+                };
 
             return div;
         };
@@ -348,7 +403,7 @@ def make_map(seed, resolution):
                 smooth_factor=0,
                 tooltip=f"A* route · {result.distance_km:.2f} km",
             ).add_to(map_)
-        add_search_animation(map_, result, route_line)
+        add_search_animation(map_, result, baseline, route_line)
     else:
         for name, lat, lon in ports:
             folium.Marker((lat, lon), tooltip=name).add_to(map_)
@@ -358,7 +413,8 @@ def make_map(seed, resolution):
         f"{len(islands):,} candidates · "
         f"H3 resolution {resolution} · "
         f"{len(water):,} navigable cells · "
-        f"Search area expanded {expansions} times"
+        f"Search area expanded {expansions} "
+        f"{'time' if expansions == 1 else 'times'}"
     )
     return map_, summary
 
