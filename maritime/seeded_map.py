@@ -19,11 +19,14 @@ from .visualize_water_graph import (
     add_ports,
     build_water_graph,
     read_land,
+    snap_ports,
 )
 
 # Geographic bounds are west, south, east, north.
 AEGEAN_BOUNDS = (22.0, 34.5, 29.0, 39.7)
 PADDING_DEGREES = 0.25
+EXPANSION_DEGREES = 0.25
+MAX_EXPANSIONS = 4
 LAND_PATHS = (
     Path("data/raw/ne_10m_land.zip"),
     Path("data/raw/ne_10m_minor_islands.zip"),
@@ -106,16 +109,68 @@ def select_pair(islands, seed):
         (f"Island {second_id + 1} · Goal", second_port.y, second_port.x),
     )
     return bounds, ports
+def expand_bounds(bounds):
+    west, south, east, north = bounds
+
+    return (
+        west - EXPANSION_DEGREES,
+        south - EXPANSION_DEGREES,
+        east + EXPANSION_DEGREES,
+        north + EXPANSION_DEGREES,
+    )
+
+
+def find_route(bounds, ports, resolution):
+    for attempt in range(MAX_EXPANSIONS + 1):
+
+        land = read_land(LAND_PATHS, bounds)
+
+        water, centers, edges = build_water_graph(
+            bounds, resolution, land
+        )
+
+        if centers:
+            start, goal = snap_ports(ports, centers)
+
+            def distance_km(cell, other):
+                return h3.great_circle_distance(
+                    centers[cell],
+                    centers[other],
+                    unit="km",
+                )
+
+            def neighbors(cell):
+                for neighbor in sorted(edges[cell]):
+                    yield neighbor, distance_km(cell, neighbor)
+
+            result = astar(
+                start, goal, neighbors, distance_km
+            )
+
+            if result.path is not None:
+                print(f"Route found after {attempt} expansions")
+
+                return bounds, land, water, centers, edges, attempt
+
+        if attempt < MAX_EXPANSIONS:
+            print("No route found. Expanding bounding box.")
+            bounds = expand_bounds(bounds)
+
+    print("No route found after maximum expansions.")
+
+    return bounds, land, water, centers, edges, attempt
 
 
 def make_map(seed, resolution):
     islands = load_islands()
     bounds, ports = select_pair(islands, seed)
+
+    bounds, land, water, centers, edges, expansions = find_route(
+        bounds, ports, resolution
+    )
+
     west, south, east, north = bounds
     corners = [(south, west), (north, east)]
-
-    land = read_land(LAND_PATHS, bounds)
-    water, centers, edges = build_water_graph(bounds, resolution, land)
 
     map_ = folium.Map(tiles="OpenStreetMap", prefer_canvas=True)
     map_.fit_bounds(corners)
@@ -188,6 +243,7 @@ def make_map(seed, resolution):
         f"{ports[0][0]} → {ports[1][0]} · "
         f"{len(islands):,} candidates · H3 resolution {resolution} · "
         f"{len(water):,} water cells"
+        
     )
     return map_, summary
 
