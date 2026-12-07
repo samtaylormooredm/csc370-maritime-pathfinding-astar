@@ -320,6 +320,11 @@ def add_search_animation(map_, result, baseline, route_line):
         };
 
         control.addTo(map);
+        const resultsControl = L.control({ position: 'topleft' });
+        resultsControl.onAdd = function() {
+            return document.getElementById('search-results');
+        };
+        resultsControl.addTo(map);
     })();
 
     {% endmacro %}
@@ -380,10 +385,9 @@ def make_map(seed, resolution):
         )
 
         stats_box = Element(f"""
-            <div style="
-                position: fixed; bottom: 28px; right: 16px; z-index: 1000;
+            <div id="search-results" style="
                 background: white; padding: 10px 14px; border-radius: 8px;
-                box-shadow: 0 1px 6px #0004; font: 14px/1.5 sans-serif;
+                box-shadow: 0 1px 6px #0004;
             ">
                 <strong>Search results</strong><br>
                 A* &nbsp; {astar_distance} · {result.expanded:,} cells expanded<br>
