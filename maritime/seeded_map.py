@@ -241,9 +241,10 @@ def make_map(seed, resolution):
 
     summary = (
         f"{ports[0][0]} → {ports[1][0]} · "
-        f"{len(islands):,} candidates · H3 resolution {resolution} · "
-        f"{len(water):,} water cells"
-        f"{expansions} bounding box expansions"
+        f"{len(islands):,} candidates · "
+        f"H3 resolution {resolution} · "
+        f"{len(water):,} navigable cells · "
+        f"Search area expanded {expansions} times"
     )
     return map_, summary
 
