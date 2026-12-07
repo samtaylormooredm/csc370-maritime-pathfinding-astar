@@ -243,7 +243,7 @@ def make_map(seed, resolution):
         f"{ports[0][0]} → {ports[1][0]} · "
         f"{len(islands):,} candidates · H3 resolution {resolution} · "
         f"{len(water):,} water cells"
-        
+        f"{expansions} bounding box expansions"
     )
     return map_, summary
 
