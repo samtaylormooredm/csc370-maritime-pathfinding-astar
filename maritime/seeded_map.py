@@ -172,7 +172,7 @@ def make_map(seed, resolution):
     west, south, east, north = bounds
     corners = [(south, west), (north, east)]
 
-    map_ = folium.Map(tiles="OpenStreetMap", prefer_canvas=True)
+    map_ = folium.Map(tiles="CartoDB positron", prefer_canvas=True)
     map_.fit_bounds(corners)
 
     if not land.empty:
