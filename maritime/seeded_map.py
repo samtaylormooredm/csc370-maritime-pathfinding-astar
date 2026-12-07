@@ -26,7 +26,7 @@ from .visualize_water_graph import (
 AEGEAN_BOUNDS = (22.0, 34.5, 29.0, 39.7)
 PADDING_DEGREES = 0.25
 EXPANSION_DEGREES = 0.25
-MAX_EXPANSIONS = 4
+MAX_EXPANSIONS = 12
 LAND_PATHS = (
     Path("data/raw/ne_10m_land.zip"),
     Path("data/raw/ne_10m_minor_islands.zip"),
