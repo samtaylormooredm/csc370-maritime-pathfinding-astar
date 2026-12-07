@@ -18,6 +18,7 @@ class SearchResult:
     path: tuple[Cell, ...] | None
     distance_km: float | None
     expanded: int
+    expansion_order: tuple[Cell, ...] = ()
 
 
 
@@ -39,6 +40,7 @@ def astar(
     best_cost = {start: 0.0}
     came_from = {}
     expanded = 0
+    expansion_order = []
 
     while frontier:
         _, _, current_cost, current = heapq.heappop(frontier)
@@ -61,9 +63,11 @@ def astar(
                 path=tuple(path),
                 distance_km=current_cost,
                 expanded=expanded,
+                expansion_order=tuple(expansion_order),
             )
 
         expanded += 1
+        expansion_order.append(current)
 
         # neighboring cells
         for neighbor, distance in neighbors(current):
@@ -84,6 +88,7 @@ def astar(
         path=None,
         distance_km=None,
         expanded=expanded,
+        expansion_order=tuple(expansion_order),
     )
 
 def ucs(
