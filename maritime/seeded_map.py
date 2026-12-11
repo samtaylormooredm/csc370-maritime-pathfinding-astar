@@ -215,11 +215,11 @@ def select_route(bounds, ports, resolution):
 def resolution_comparison(optimal, distances):
     optimal_distance = distances[optimal]
     if optimal_distance is None:
-        return "Optimal H3", "No route at either resolution."
+        return "Optimal Resolution", "No route at either resolution."
 
     other_resolution = next(level for level in H3_RESOLUTIONS if level != optimal)
     other_distance = distances[other_resolution]
-    heading = f"Optimal H3: {optimal}"
+    heading = f"Optimal Resolution: {optimal}"
     if other_distance is None:
         return heading, (
             f"{optimal_distance:,.2f} km · No route at resolution {other_resolution}"
