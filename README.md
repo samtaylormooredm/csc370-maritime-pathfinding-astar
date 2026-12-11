@@ -30,6 +30,8 @@ curl -fL https://naturalearth.s3.amazonaws.com/10m_physical/ne_10m_minor_islands
 python -m maritime.seeded_map
 ```
 
-Open [the map on localhost](http://127.0.0.1:8002/). Enter an integer seed and click **Generate** to select two islands, place a synthetic port on each coastline, and show the H3 water cells inside a padded rectangle around both islands. The same seed reproduces the same pair with the same data. Use the **Candidate islands** layer to see the full selection area.
+Open [the map on localhost](http://127.0.0.1:8002/). Enter an integer seed and click **Generate** to select two islands, place a synthetic port on each coastline, and show the H3 water cells inside a padded rectangle around both islands. The same seed reproduces the same pair with the same data.
 
-The map starts at seed `42` and H3 resolution `6`. To try a finer grid, start the server with `--resolution 7`.
+The map starts at seed `42`. By default, it compares the A* route distances at H3 resolutions 6 and 7 and shows the shorter route. If only one resolution finds a route, the map shows that one. Equal distances or two unsuccessful searches default to resolution 6.
+
+Use the **Grid** control to switch resolutions for the current seed. With the default startup command, **Generate** compares both resolutions again. To use a fixed default resolution, pass `--resolution 6` or `--resolution 7`.

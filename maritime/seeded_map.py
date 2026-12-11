@@ -13,7 +13,7 @@ from flask import Flask, render_template_string, request
 from shapely import box, buffer, get_parts, union_all
 from shapely.ops import nearest_points
 
-from .routing import astar, ucs
+from .routing import SearchResult, astar, ucs
 from .visualize_water_graph import (
     add_cells,
     add_ports,
@@ -27,6 +27,7 @@ AEGEAN_BOUNDS = (22.0, 34.5, 29.0, 39.7)
 PADDING_DEGREES = 0.25
 EXPANSION_DEGREES = 0.25
 MAX_EXPANSIONS = 12
+H3_RESOLUTIONS = (6, 7)
 LAND_PATHS = (
     Path("data/raw/ne_10m_land.zip"),
     Path("data/raw/ne_10m_minor_islands.zip"),
@@ -63,7 +64,6 @@ PAGE = """<!doctype html>
   <header>
     <h1>Maritime Pathfinding with A*</h1>
     <form method="get">
-      <input type="hidden" name="resolution" value="{{ resolution }}">
       <label for="seed">Seed</label>
       <input id="seed" name="seed" type="number" step="1"
              value="{{ seed }}" required>
@@ -121,6 +121,8 @@ def select_pair(islands, seed):
         (f"Island {second_id + 1} · Goal", second_port.y, second_port.x),
     )
     return bounds, ports
+
+
 def expand_bounds(bounds):
     west, south, east, north = bounds
 
@@ -132,37 +134,33 @@ def expand_bounds(bounds):
     )
 
 
+def graph_search_inputs(centers, edges):
+    def distance_km(cell, other):
+        return h3.great_circle_distance(centers[cell], centers[other], unit="km")
+
+    def neighbors(cell):
+        for neighbor in sorted(edges[cell]):
+            yield neighbor, distance_km(cell, neighbor)
+
+    return neighbors, distance_km
+
+
 def find_route(bounds, ports, resolution):
     for attempt in range(MAX_EXPANSIONS + 1):
-
         land = read_land(LAND_PATHS, bounds)
-
-        water, centers, edges = build_water_graph(
-            bounds, resolution, land
-        )
+        water, centers, edges = build_water_graph(bounds, resolution, land)
 
         if centers:
             start, goal = snap_ports(ports, centers)
+            neighbors, distance_km = graph_search_inputs(centers, edges)
+            result = astar(start, goal, neighbors, distance_km)
+        else:
+            result = SearchResult(path=None, distance_km=None, expanded=0)
 
-            def distance_km(cell, other):
-                return h3.great_circle_distance(
-                    centers[cell],
-                    centers[other],
-                    unit="km",
-                )
-
-            def neighbors(cell):
-                for neighbor in sorted(edges[cell]):
-                    yield neighbor, distance_km(cell, neighbor)
-
-            result = astar(
-                start, goal, neighbors, distance_km
-            )
-
-            if result.path is not None:
-                print(f"Route found after {attempt} expansions")
-
-                return bounds, land, water, centers, edges, attempt
+        graph = (bounds, land, water, centers, edges, attempt)
+        if result.path is not None:
+            print(f"Route found after {attempt} expansions")
+            return result, graph
 
         if attempt < MAX_EXPANSIONS:
             print("No route found. Expanding bounding box.")
@@ -170,7 +168,25 @@ def find_route(bounds, ports, resolution):
 
     print("No route found after maximum expansions.")
 
-    return bounds, land, water, centers, edges, attempt
+    return result, graph
+
+
+def select_route(bounds, ports, resolution):
+    if resolution is not None:
+        result, graph = find_route(bounds, ports, resolution)
+        return resolution, result, graph
+
+    coarse, fine = H3_RESOLUTIONS
+    coarse_result, coarse_graph = find_route(bounds, ports, coarse)
+    fine_result, fine_graph = find_route(bounds, ports, fine)
+    coarse_distance = coarse_result.distance_km
+    fine_distance = fine_result.distance_km
+    if fine_distance is not None and (
+        coarse_distance is None or fine_distance < coarse_distance
+    ):
+        return fine, fine_result, fine_graph
+    return coarse, coarse_result, coarse_graph
+
 
 def add_search_animation(map_, result, baseline, route_line):
     animation = MacroElement()
@@ -332,13 +348,12 @@ def add_search_animation(map_, result, baseline, route_line):
 
     map_.add_child(animation)
 
-def make_map(seed, resolution):
+def make_map(seed, resolution=None):
     islands = load_islands()
     bounds, ports = select_pair(islands, seed)
 
-    bounds, land, water, centers, edges, expansions = find_route(
-        bounds, ports, resolution
-    )
+    resolution, result, graph = select_route(bounds, ports, resolution)
+    bounds, land, water, centers, edges, expansions = graph
 
     west, south, east, north = bounds
     corners = [(south, west), (north, east)]
@@ -359,19 +374,8 @@ def make_map(seed, resolution):
     folium.Rectangle(corners, color="#163e61", weight=2, fill=False).add_to(map_)
 
     if centers:
-        snapped = add_ports(map_, ports, water, centers, edges)
-        start, goal = snapped
-
-        def distance_km(cell, other):
-            return h3.great_circle_distance(
-                centers[cell], centers[other], unit="km"
-            )
-
-        def neighbors(cell):
-            for neighbor in sorted(edges[cell]):
-                yield neighbor, distance_km(cell, neighbor)
-
-        result = astar(start, goal, neighbors, distance_km)
+        start, goal = add_ports(map_, ports, water, centers, edges)
+        neighbors, _ = graph_search_inputs(centers, edges)
         baseline = ucs(start, goal, neighbors)
         astar_distance = (
             f"{result.distance_km:,.2f} km"
@@ -420,16 +424,16 @@ def make_map(seed, resolution):
         f"Search area expanded {expansions} "
         f"{'time' if expansions == 1 else 'times'}"
     )
-    return map_, summary
+    return map_, summary, resolution
 
 
-def create_app(default_seed, resolution):
+def create_app(default_seed, resolution=None):
     app = Flask(__name__)
 
     @app.get("/")
     def index():
         selected = request.args.get("resolution", type=int)
-        active_resolution = selected if selected in (6, 7) else resolution
+        requested_resolution = selected if selected in H3_RESOLUTIONS else resolution
 
         try:
             seed = int(request.args.get("seed", default_seed))
@@ -437,11 +441,10 @@ def create_app(default_seed, resolution):
             return render_template_string(
                 PAGE,
                 seed=default_seed,
-                resolution=active_resolution,
                 summary="Enter an integer seed.",
             ), 400
 
-        map_, summary = make_map(seed, active_resolution)
+        map_, summary, active_resolution = make_map(seed, requested_resolution)
 
         checked_6 = "checked" if active_resolution == 6 else ""
         checked_7 = "checked" if active_resolution == 7 else ""
@@ -455,16 +458,12 @@ def create_app(default_seed, resolution):
                 <label style="display: block">
                     <input type="radio" name="resolution" value="6"
                            onchange="this.form.submit()" {checked_6}>
-                    H3 (bigger cells)
+                    H3 resolution 6 (bigger)
                 </label>
                 <label style="display: block">
                     <input type="radio" name="resolution" value="7"
                            onchange="this.form.submit()" {checked_7}>
-                    H3 (smaller cells)
-                </label>
-                <label style="display: block">
-                    <input type="radio" name="resolution" disabled>
-                    S2
+                    H3 resolution 7 (smaller)
                 </label>
             </form>
         """)
@@ -473,7 +472,6 @@ def create_app(default_seed, resolution):
         return render_template_string(
             PAGE,
             seed=seed,
-            resolution=active_resolution,
             summary=summary,
             map_html=map_.get_root().render(),
         )
@@ -483,7 +481,12 @@ def create_app(default_seed, resolution):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--seed", type=int, default=42)
-    parser.add_argument("--resolution", type=int, choices=range(8), default=6)
+    parser.add_argument(
+        "--resolution",
+        type=int,
+        choices=H3_RESOLUTIONS,
+        help="Use a fixed resolution. By default, show the shorter of the two routes.",
+    )
     parser.add_argument("--port", type=int, default=8002)
     parser.add_argument("--output", type=Path, help="Save one map as HTML.")
     args = parser.parse_args()
@@ -493,7 +496,7 @@ def main():
             parser.error(f"Missing land data: {path}")
 
     if args.output:
-        map_, summary = make_map(args.seed, args.resolution)
+        map_, summary, _ = make_map(args.seed, args.resolution)
         args.output.parent.mkdir(parents=True, exist_ok=True)
         map_.save(str(args.output))
         print(summary)
