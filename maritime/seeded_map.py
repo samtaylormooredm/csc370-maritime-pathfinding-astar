@@ -172,20 +172,42 @@ def find_route(bounds, ports, resolution):
 
 
 def select_route(bounds, ports, resolution):
-    if resolution is not None:
-        result, graph = find_route(bounds, ports, resolution)
-        return resolution, result, graph
-
     coarse, fine = H3_RESOLUTIONS
     coarse_result, coarse_graph = find_route(bounds, ports, coarse)
     fine_result, fine_graph = find_route(bounds, ports, fine)
     coarse_distance = coarse_result.distance_km
     fine_distance = fine_result.distance_km
+    optimal = coarse
     if fine_distance is not None and (
         coarse_distance is None or fine_distance < coarse_distance
     ):
-        return fine, fine_result, fine_graph
-    return coarse, coarse_result, coarse_graph
+        optimal = fine
+
+    active_resolution = optimal if resolution is None else resolution
+    distances = {coarse: coarse_distance, fine: fine_distance}
+    if active_resolution == fine:
+        return fine, fine_result, fine_graph, optimal, distances
+    return coarse, coarse_result, coarse_graph, optimal, distances
+
+
+def resolution_comparison(optimal, distances):
+    optimal_distance = distances[optimal]
+    if optimal_distance is None:
+        return "Optimal H3", "No route at either resolution."
+
+    other_resolution = next(level for level in H3_RESOLUTIONS if level != optimal)
+    other_distance = distances[other_resolution]
+    heading = f"Optimal H3: {optimal}"
+    if other_distance is None:
+        return heading, (
+            f"{optimal_distance:,.2f} km · No route at resolution {other_resolution}"
+        )
+    if optimal_distance == other_distance:
+        return heading, f"Both resolutions found a {optimal_distance:,.2f} km route."
+    return heading, (
+        f"{optimal_distance:,.2f} km compared to "
+        f"{other_distance:,.2f} km at resolution {other_resolution}"
+    )
 
 
 def add_search_animation(map_, result, baseline, route_line):
@@ -352,7 +374,9 @@ def make_map(seed, resolution=None):
     islands = load_islands()
     bounds, ports = select_pair(islands, seed)
 
-    resolution, result, graph = select_route(bounds, ports, resolution)
+    resolution, result, graph, optimal, distances = select_route(
+        bounds, ports, resolution
+    )
     bounds, land, water, centers, edges, expansions = graph
 
     west, south, east, north = bounds
@@ -388,14 +412,22 @@ def make_map(seed, resolution=None):
             else "No route"
         )
 
+        heading, comparison = resolution_comparison(optimal, distances)
+        card_style = (
+            "background: white; padding: 10px 14px; border-radius: 8px; "
+            "box-shadow: 0 1px 6px #0004;"
+        )
         stats_box = Element(f"""
-            <div id="search-results" style="
-                background: white; padding: 10px 14px; border-radius: 8px;
-                box-shadow: 0 1px 6px #0004;
-            ">
-                <strong>Search results</strong><br>
-                A* &nbsp; {astar_distance} · {result.expanded:,} cells expanded<br>
-                UCS &nbsp; {ucs_distance} · {baseline.expanded:,} cells expanded
+            <div id="search-results" style="display: grid; gap: 8px;">
+                <div style="{card_style}">
+                    <strong>Search results</strong><br>
+                    A* &nbsp; {astar_distance} · {result.expanded:,} cells expanded<br>
+                    UCS &nbsp; {ucs_distance} · {baseline.expanded:,} cells expanded
+                </div>
+                <div id="optimal-h3" style="{card_style}">
+                    <strong>{heading}</strong><br>
+                    {comparison}
+                </div>
             </div>
         """)
         map_.get_root().html.add_child(stats_box)
