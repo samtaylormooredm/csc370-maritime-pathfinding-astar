@@ -1,9 +1,11 @@
 """Serve a seeded H3 water graph for two Aegean islands."""
 
 import argparse
+from dataclasses import dataclass
 from functools import lru_cache
 from pathlib import Path
 from random import Random
+from time import perf_counter
 
 import folium
 import geopandas as gpd
@@ -32,6 +34,15 @@ LAND_PATHS = (
     Path("data/raw/ne_10m_land.zip"),
     Path("data/raw/ne_10m_minor_islands.zip"),
 )
+
+
+@dataclass(frozen=True)
+class SearchRun:
+    astar_result: SearchResult
+    ucs_result: SearchResult
+    astar_ms: float | None
+    ucs_ms: float | None
+
 
 PAGE = """<!doctype html>
 <html lang="en">
@@ -153,30 +164,41 @@ def find_route(bounds, ports, resolution):
         if centers:
             start, goal = snap_ports(ports, centers)
             neighbors, distance_km = graph_search_inputs(centers, edges)
+            started = perf_counter()
             result = astar(start, goal, neighbors, distance_km)
+            astar_ms = (perf_counter() - started) * 1000
         else:
             result = SearchResult(path=None, distance_km=None, expanded=0)
+            astar_ms = None
 
-        graph = (bounds, land, water, centers, edges, attempt)
         if result.path is not None:
             print(f"Route found after {attempt} expansions")
-            return result, graph
+            break
 
         if attempt < MAX_EXPANSIONS:
             print("No route found. Expanding bounding box.")
             bounds = expand_bounds(bounds)
 
-    print("No route found after maximum expansions.")
+    if result.path is None:
+        print("No route found after maximum expansions.")
 
-    return result, graph
+    baseline = result
+    ucs_ms = None
+    if centers:
+        started = perf_counter()
+        baseline = ucs(start, goal, neighbors)
+        ucs_ms = (perf_counter() - started) * 1000
+
+    graph = (bounds, land, water, centers, edges, attempt)
+    return SearchRun(result, baseline, astar_ms, ucs_ms), graph
 
 
 def select_route(bounds, ports, resolution):
     coarse, fine = H3_RESOLUTIONS
-    coarse_result, coarse_graph = find_route(bounds, ports, coarse)
-    fine_result, fine_graph = find_route(bounds, ports, fine)
-    coarse_distance = coarse_result.distance_km
-    fine_distance = fine_result.distance_km
+    coarse_run, coarse_graph = find_route(bounds, ports, coarse)
+    fine_run, fine_graph = find_route(bounds, ports, fine)
+    coarse_distance = coarse_run.astar_result.distance_km
+    fine_distance = fine_run.astar_result.distance_km
     optimal = coarse
     if fine_distance is not None and (
         coarse_distance is None or fine_distance < coarse_distance
@@ -184,10 +206,10 @@ def select_route(bounds, ports, resolution):
         optimal = fine
 
     active_resolution = optimal if resolution is None else resolution
-    distances = {coarse: coarse_distance, fine: fine_distance}
+    runs = {coarse: coarse_run, fine: fine_run}
     if active_resolution == fine:
-        return fine, fine_result, fine_graph, optimal, distances
-    return coarse, coarse_result, coarse_graph, optimal, distances
+        return fine, fine_graph, optimal, runs
+    return coarse, coarse_graph, optimal, runs
 
 
 def resolution_comparison(optimal, distances):
@@ -208,6 +230,10 @@ def resolution_comparison(optimal, distances):
         f"{optimal_distance:,.2f} km compared to "
         f"{other_distance:,.2f} km at resolution {other_resolution}"
     )
+
+
+def format_runtime(milliseconds):
+    return "—" if milliseconds is None else f"{milliseconds:,.2f} ms"
 
 
 def add_search_animation(map_, result, baseline, route_line):
@@ -360,7 +386,9 @@ def add_search_animation(map_, result, baseline, route_line):
         control.addTo(map);
         const resultsControl = L.control({ position: 'topleft' });
         resultsControl.onAdd = function() {
-            return document.getElementById('search-results');
+            const panel = document.getElementById('search-results');
+            L.DomEvent.disableClickPropagation(panel);
+            return panel;
         };
         resultsControl.addTo(map);
     })();
@@ -374,9 +402,7 @@ def make_map(seed, resolution=None):
     islands = load_islands()
     bounds, ports = select_pair(islands, seed)
 
-    resolution, result, graph, optimal, distances = select_route(
-        bounds, ports, resolution
-    )
+    resolution, graph, optimal, runs = select_route(bounds, ports, resolution)
     bounds, land, water, centers, edges, expansions = graph
 
     west, south, east, north = bounds
@@ -398,9 +424,9 @@ def make_map(seed, resolution=None):
     folium.Rectangle(corners, color="#163e61", weight=2, fill=False).add_to(map_)
 
     if centers:
-        start, goal = add_ports(map_, ports, water, centers, edges)
-        neighbors, _ = graph_search_inputs(centers, edges)
-        baseline = ucs(start, goal, neighbors)
+        add_ports(map_, ports, water, centers, edges)
+        result = runs[resolution].astar_result
+        baseline = runs[resolution].ucs_result
         astar_distance = (
             f"{result.distance_km:,.2f} km"
             if result.distance_km is not None
@@ -412,7 +438,14 @@ def make_map(seed, resolution=None):
             else "No route"
         )
 
+        distances = {level: run.astar_result.distance_km for level, run in runs.items()}
         heading, comparison = resolution_comparison(optimal, distances)
+        runtime_rows = "".join(
+            f'<tr><th scope="row">H3 {level}</th>'
+            f"<td>{format_runtime(run.astar_ms)}</td>"
+            f"<td>{format_runtime(run.ucs_ms)}</td></tr>"
+            for level, run in runs.items()
+        )
         card_style = (
             "background: white; padding: 10px 14px; border-radius: 8px; "
             "box-shadow: 0 1px 6px #0004;"
@@ -428,6 +461,20 @@ def make_map(seed, resolution=None):
                     <strong>{heading}</strong><br>
                     {comparison}
                 </div>
+                <details style="{card_style}">
+                    <summary style="cursor: pointer; font-weight: bold;">Show runtimes</summary>
+                    <table style="width: 100%; margin-top: 6px; text-align: left;">
+                        <thead>
+                            <tr>
+                                <th scope="col">Resolution</th>
+                                <th scope="col">A*</th>
+                                <th scope="col">UCS</th>
+                            </tr>
+                        </thead>
+                        <tbody>{runtime_rows}</tbody>
+                    </table>
+                    <div>Search time on each final grid.</div>
+                </details>
             </div>
         """)
         map_.get_root().html.add_child(stats_box)
