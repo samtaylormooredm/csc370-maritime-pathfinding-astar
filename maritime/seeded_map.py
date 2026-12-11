@@ -531,8 +531,8 @@ def create_app(default_seed, resolution=None):
             <form method="get" action="/" target="_top"
                   style="position: fixed; top: 12px; right: 12px; z-index: 1000;
                          background: white; padding: 10px 14px; border-radius: 8px;
-                         box-shadow: 0 1px 6px #0004; font: 14px/1.6 sans-serif;">
-                <strong>Grid</strong>
+                         box-shadow: 0 1px 6px #0004; font: 17px/1.6 sans-serif;">
+                <strong style="font-size: 19px;">Grid</strong>
                 <input type="hidden" name="seed" value="{seed}">
                 <label style="display: block">
                     <input type="radio" name="resolution" value="6"
