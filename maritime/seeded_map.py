@@ -317,7 +317,7 @@ def add_search_animation(map_, result, baseline, route_line, resolution):
                 let i = 0;
                 const startTime = performance.now();
                 const tickMs = 30;
-                const targetDurationMs = 4000;
+                const targetDurationMs = 5200;
                 const cellsPerTick = resolution === 7
                     ? Math.max(5, Math.ceil(polygons.length * tickMs / targetDurationMs))
                     : 5;
