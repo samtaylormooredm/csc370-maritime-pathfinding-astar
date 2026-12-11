@@ -236,8 +236,9 @@ def format_runtime(milliseconds):
     return "—" if milliseconds is None else f"{milliseconds:,.2f} ms"
 
 
-def add_search_animation(map_, result, baseline, route_line):
+def add_search_animation(map_, result, baseline, route_line, resolution):
     animation = MacroElement()
+    animation.resolution = resolution
 
     animation.astar_polygons = [
         list(h3.cell_to_boundary(cell))
@@ -266,6 +267,7 @@ def add_search_animation(map_, result, baseline, route_line):
         const astarPolygons = {{ this.astar_polygons | tojson }};
         const ucsPolygons = {{ this.ucs_polygons | tojson }};
         const route = {{ this.route_name }};
+        const resolution = {{ this.resolution | tojson }};
         const astarFound = {{ this.astar_found | tojson }};
         const ucsFound = {{ this.ucs_found | tojson }};
 
@@ -288,10 +290,10 @@ def add_search_animation(map_, result, baseline, route_line):
                 <strong>Search visualization</strong>
                 <div style="margin-top:8px">
                     <button id="replay-astar">
-                        Replay A* Search
+                        Show A* Search
                     </button>
                     <button id="replay-ucs">
-                        Replay UCS Search
+                        Show UCS Search
                     </button>
                 </div>
                 <div id="search-counter"
@@ -314,6 +316,11 @@ def add_search_animation(map_, result, baseline, route_line):
 
                 let i = 0;
                 const startTime = performance.now();
+                const tickMs = 30;
+                const targetDurationMs = 4000;
+                const cellsPerTick = resolution === 7
+                    ? Math.max(5, Math.ceil(polygons.length * tickMs / targetDurationMs))
+                    : 5;
 
                 counter.textContent = algorithm + ' searching...';
 
@@ -321,7 +328,7 @@ def add_search_animation(map_, result, baseline, route_line):
 
                     for (
                         let j = 0;
-                        j < 5 && i < polygons.length;
+                        j < cellsPerTick && i < polygons.length;
                         j++
                     ) {
                         L.polygon(polygons[i], {
@@ -357,7 +364,7 @@ def add_search_animation(map_, result, baseline, route_line):
                             i + ' cells expanded';
                     }
 
-                }, 30);
+                }, tickMs);
             }
 
             div.querySelector('#replay-astar').onclick =
@@ -490,7 +497,7 @@ def make_map(seed, resolution=None):
                 smooth_factor=0,
                 tooltip=f"A* route · {result.distance_km:.2f} km",
             ).add_to(map_)
-        add_search_animation(map_, result, baseline, route_line)
+        add_search_animation(map_, result, baseline, route_line, resolution)
     else:
         for name, lat, lon in ports:
             folium.Marker((lat, lon), tooltip=name).add_to(map_)
